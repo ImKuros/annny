@@ -1,0 +1,410 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Quebra-cabeça Romântico</title>
+  <style>
+    :root{
+      --gap:6px;
+      --bg:#2a0c1c;
+      --card:#3b0f27;
+      --accent:#ff5f9e;
+    }
+    html,body{height:100%;margin:0;font-family:"Poppins",Inter,system-ui;
+      background:linear-gradient(180deg,#2a0c1c 0%, #1a0712 100%);
+      color:#ffe6f2;
+      display:flex;align-items:center;justify-content:center;
+      padding:20px;
+    }
+    .wrapper{max-width:980px;width:100%;display:grid;grid-template-columns:1fr 360px;gap:24px}
+    .card{background:rgba(255,255,255,0.06);backdrop-filter:blur(6px);
+      border:1px solid rgba(255,255,255,0.08);
+      border-radius:20px;padding:20px;
+      box-shadow:0 0 18px rgba(255,90,150,0.25);
+    }
+    h1{margin:0 0 8px;font-size:22px;color:#ff9ac9;text-shadow:0 0 8px rgba(255,120,180,0.4)}
+    .board-wrap{display:flex;flex-direction:column;gap:12px;align-items:center}
+    #board{background:rgba(0,0,0,0.25);padding:10px;border-radius:14px;display:grid;
+      border:2px solid rgba(255,120,180,0.25);
+    }
+    .tile{user-select:none;display:flex;align-items:center;justify-content:center;
+      font-weight:700;font-size:18px;border-radius:10px;cursor:pointer;
+      transition:transform .15s ease;
+    }
+    .tile:not(.empty):active{transform:scale(.95)}
+    .tile.empty{background:transparent;cursor:default}
+    button{background:var(--accent);border:0;padding:10px 12px;border-radius:10px;
+      color:white;font-weight:600;cursor:pointer;box-shadow:0 0 12px rgba(255,90,150,0.3);
+    }
+    button.secondary{background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.15);
+      color:#ffd1e8;
+    }
+    textarea, select{background:rgba(255,255,255,0.08);border-radius:10px;color:#ffe6f2;
+      border:1px solid rgba(255,255,255,0.15);padding:8px;
+    }
+    label{font-size:13px;opacity:0.95;color:#ffc4df}
+    input[type=file]{color:#ffb8d7}
+    .info{font-size:13px;opacity:0.9}
+    .win-overlay{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;
+      background:rgba(0,0,0,0.6);visibility:hidden;opacity:0;transition:all .25s}
+    .win-overlay.show{visibility:visible;opacity:1}
+    .win-card{background:#fff;color:#3a0c22;padding:28px;border-radius:16px;
+      box-shadow:0 0 12px rgba(255,60,140,0.3);max-width:520px;text-align:center}
+    @media (max-width:880px){.wrapper{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+  <div class="wrapper">
+    <div class="card">
+      <h1>Quebra-cabeça Romântico</h1>
+      <div class="board-wrap">
+        <div class="info small">Toque / clique / arraste tiles para mover. Use o botão <strong>Embaralhar</strong> para começar.</div>
+        <div id="board" aria-label="Tabuleiro do quebra-cabeça"></div>
+        <div class="row" style="margin-top:10px;gap:10px">
+          <button id="shuffle">Embaralhar</button>
+          <button id="solve" class="secondary">Mostrar solução</button>
+          <button id="download" class="secondary">Baixar como HTML</button>
+        </div>
+        <div class="row" style="margin-top:8px;gap:8px">
+          <div class="small info">Movimentos: <span id="moves">0</span></div>
+          <div class="small info">Tempo: <span id="timer">00:00</span></div>
+        </div>
+      </div>
+    </div>
+
+    <aside class="card sidebar">
+      <div>
+        <label>Escolha uma imagem (opcional)</label>
+        <input type="file" id="file" accept="image/*">
+        <div class="small info">Ou use a imagem padrão (um coração estilizado).</div>
+      </div>
+
+      <div>
+        <label>Tamanho do quebra-cabeça</label>
+        <div class="row">
+          <select id="size">
+            <option value="3">3 × 3</option>
+            <option value="4" selected>4 × 4 (clássico)</option>
+            <option value="5">5 × 5</option>
+          </select>
+          <button id="apply" class="secondary">Aplicar</button>
+        </div>
+      </div>
+
+      <div>
+        <label>Mensagem final</label>
+        <textarea id="message" rows="4" style="width:100%;border-radius:8px;padding:8px">Você ganhou meu coração. ❤️</textarea>
+      </div>
+
+      <div class="controls">
+        <label>Opções</label>
+        <div class="row">
+          <button id="hint" class="secondary">Mostrar peça fora do lugar</button>
+          <button id="reset" class="secondary">Resetar</button>
+        </div>
+      </div>
+
+      <div class="small info">Quando o quebra-cabeça for resolvido, sua mensagem será exibida automaticamente em uma janela bonita — pode editá-la acima.</div>
+    </aside>
+  </div>
+
+  <div id="win" class="win-overlay" role="dialog" aria-modal="true">
+    <div class="win-card">
+      <h2>Parabéns!</h2>
+      <p id="win-message">Você completou o quebra-cabeça.</p>
+      <div style="margin-top:12px">
+        <button id="close-win">Fechar</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // --- Helper utilities ---
+    const qs = s => document.querySelector(s);
+    const qsa = s => Array.from(document.querySelectorAll(s));
+
+    // Elements
+    const boardEl = qs('#board');
+    const shuffleBtn = qs('#shuffle');
+    const solveBtn = qs('#solve');
+    const sizeSelect = qs('#size');
+    const applyBtn = qs('#apply');
+    const fileInput = qs('#file');
+    const messageInput = qs('#message');
+    const movesEl = qs('#moves');
+    const timerEl = qs('#timer');
+    const hintBtn = qs('#hint');
+    const resetBtn = qs('#reset');
+    const winOverlay = qs('#win');
+    const winMessage = qs('#win-message');
+    const closeWin = qs('#close-win');
+    const downloadBtn = qs('#download');
+
+    // State
+    let gridSize = parseInt(sizeSelect.value,10);
+    let tiles = []; // array of numbers; 0 = empty
+    let tileNodes = new Map();
+    let tileSizePx = 0;
+    let moves = 0;
+    let timerInterval = null;
+    let seconds = 0;
+    let img = null; // Image object when user provides
+
+    // default image: data URL svg heart
+    const defaultImage = 'data:image/svg+xml;utf8,' + encodeURIComponent(`
+      <svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 120'>
+        <defs>
+          <linearGradient id='g' x1='0' x2='1' y1='0' y2='1'>
+            <stop offset='0' stop-color='%23ff8fab'/>
+            <stop offset='1' stop-color='%23ff476f'/>
+          </linearGradient>
+        </defs>
+        <rect width='100%' height='100%' fill='%2308121a'/>
+        <g transform='translate(10,10)'>
+          <path d='M50 15c9-12 30-10 34 6 4 16-8 30-20 40-12 10-18 12-30 3-12-9-30-27-26-43 4-16 25-18 42-6z' fill='url(%23g)' stroke='%23fff' stroke-width='2' stroke-opacity='0.15'/>
+        </g>
+      </svg>
+    `);
+
+    // --- Core functions ---
+    function initBoard(){
+      clearTimer();n
+    }
+  </script>
+
+  <script>
+    // The game implementation is below. It's split into logical sections to keep things readable.
+
+    // Create board structure based on gridSize
+    function build(grid){
+      gridSize = grid;
+      tiles = [];
+      for(let i=1;i<=grid*grid;i++) tiles.push(i===grid*grid?0:i);
+      render();
+      resetStats();
+    }
+
+    function render(){
+      // board size responsive
+      const maxW = Math.min(560, Math.round(window.innerWidth*0.65));
+      const sizePx = Math.floor(maxW/gridSize) * gridSize; // make divisible
+      tileSizePx = Math.floor((sizePx - 20 - (gridSize-1)*6)/gridSize);
+      boardEl.style.width = sizePx + 'px';
+      boardEl.style.height = sizePx + 'px';
+      boardEl.style.gridTemplateColumns = `repeat(${gridSize}, ${tileSizePx}px)`;
+      boardEl.style.gridTemplateRows = `repeat(${gridSize}, ${tileSizePx}px)`;
+
+      boardEl.innerHTML = '';
+      tileNodes.clear();
+
+      for(let i=0;i<tiles.length;i++){
+        const val = tiles[i];
+        const div = document.createElement('div');
+        div.className = 'tile';
+        div.style.width = tileSizePx + 'px';
+        div.style.height = tileSizePx + 'px';
+        div.dataset.index = i;
+        if(val===0){
+          div.classList.add('empty');
+          div.innerHTML = '';
+        } else {
+          // if there's an image, set as background-positioned slice
+          if(img){
+            const r = Math.floor((i)/gridSize);
+            const c = i % gridSize;
+            const pctX = (c/(gridSize-1))*100;
+            const pctY = (r/(gridSize-1))*100;
+            div.style.backgroundImage = `url('${img.src}')`;
+            div.style.backgroundSize = `${gridSize*100}% ${gridSize*100}%`;
+            div.style.backgroundPosition = `${-c*(100/(gridSize-1))}% ${-r*(100/(gridSize-1))}%`;
+            div.style.backgroundRepeat = 'no-repeat';
+          } else {
+            div.style.background = 'linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01))';
+            div.style.border = '1px solid rgba(255,255,255,0.04)';
+            div.textContent = '';
+          }
+        }
+
+        div.addEventListener('click', onTileClick);
+        boardEl.appendChild(div);
+        tileNodes.set(i,div);
+      }
+    }
+
+    function onTileClick(e){
+      const idx = Number(e.currentTarget.dataset.index);
+      moveTile(idx);
+    }
+
+    function findEmpty(){
+      return tiles.indexOf(0);
+    }
+
+    function canSwap(i,j){
+      const ri = Math.floor(i/gridSize), ci = i%gridSize;
+      const rj = Math.floor(j/gridSize), cj = j%gridSize;
+      const dist = Math.abs(ri-rj)+Math.abs(ci-cj);
+      return dist===1;
+    }
+
+    function moveTile(idx){
+      const empty = findEmpty();
+      if(canSwap(idx,empty)){
+        tiles[empty] = tiles[idx];
+        tiles[idx] = 0;
+        moves++;
+        movesEl.textContent = moves;
+        render();
+        if(isSolved()) finish();
+      }
+    }
+
+    function isSolved(){
+      for(let i=0;i<tiles.length-1;i++) if(tiles[i]!==i+1) return false;
+      return true;
+    }
+
+    function shuffleArray(){
+      // Perform many legal random moves to ensure solvable
+      let last = -1;
+      const steps = gridSize*gridSize*20;
+      for(let s=0;s<steps;s++){
+        const empty = findEmpty();
+        const neighbors = [];
+        const r = Math.floor(empty/gridSize), c = empty%gridSize;
+        [[r-1,c],[r+1,c],[r,c-1],[r,c+1]].forEach(([rr,cc])=>{
+          if(rr>=0 && rr<gridSize && cc>=0 && cc<gridSize){
+            const idx = rr*gridSize+cc;
+            if(idx!==last) neighbors.push(idx);
+          }
+        });
+        const choice = neighbors[Math.floor(Math.random()*neighbors.length)];
+        tiles[empty] = tiles[choice];
+        tiles[choice] = 0;
+        last = choice;
+      }
+      moves = 0;movesEl.textContent = moves;
+      seconds = 0;updateTimer();startTimer();
+      render();
+    }
+
+    function finish(){
+      clearInterval(timerInterval);
+      winMessage.textContent = messageInput.value || 'Parabéns!';
+      winOverlay.classList.add('show');
+    }
+
+    function resetStats(){
+      moves = 0; movesEl.textContent = 0; seconds = 0; updateTimer(); clearInterval(timerInterval);
+    }
+
+    function startTimer(){
+      clearInterval(timerInterval);
+      timerInterval = setInterval(()=>{seconds++; updateTimer();},1000);
+    }
+    function clearIntervalSafe(){ if(timerInterval) clearInterval(timerInterval); timerInterval=null; }
+    function updateTimer(){
+      const mm = String(Math.floor(seconds/60)).padStart(2,'0');
+      const ss = String(seconds%60).padStart(2,'0');
+      timerEl.textContent = `${mm}:${ss}`;
+    }
+
+    // Hint: highlight one tile that's out of place
+    function hint(){
+      for(let i=0;i<tiles.length-1;i++){
+        const node = tileNodes.get(i);
+        if(!node) continue;
+        if(tiles[i]!==i+1){
+          node.animate([{boxShadow:'0 0 0 0 rgba(239,71,111,0.0)'},{boxShadow:'0 0 18px 6px rgba(239,71,111,0.12)'}],{duration:700,iterations:2});
+          break;
+        }
+      }
+    }
+
+    // Show solution (animate to solved state by placing ordered tiles)
+    function showSolution(){
+      tiles = tiles.map((_,i)=> i===tiles.length-1?0:i+1);
+      render();
+      finish();
+    }
+
+    // File input: load image and attach to img variable
+    fileInput.addEventListener('change', e=>{
+      const f = e.target.files[0];
+      if(!f) return;
+      const reader = new FileReader();
+      reader.onload = ev=>{
+        const i = new Image();
+        i.onload = ()=>{
+          img = i; render();
+        };
+        i.src = ev.target.result;
+      };
+      reader.readAsDataURL(f);
+    });
+
+    // Buttons
+    shuffleBtn.addEventListener('click', ()=>{shuffleArray();});
+    solveBtn.addEventListener('click', ()=>{showSolution();});
+    applyBtn.addEventListener('click', ()=>{build(parseInt(sizeSelect.value,10));});
+    hintBtn.addEventListener('click', hint);
+    resetBtn.addEventListener('click', ()=>{build(gridSize);});
+    closeWin.addEventListener('click', ()=>{winOverlay.classList.remove('show');});
+
+    // Keyboard navigation
+    window.addEventListener('keydown', e=>{
+      const empty = findEmpty();
+      const r = Math.floor(empty/gridSize), c = empty%gridSize;
+      let target = null;
+      if(e.key==='ArrowUp') target = (r+1<gridSize)?( (r+1)*gridSize + c ):null; // move down tile into empty
+      if(e.key==='ArrowDown') target = (r-1>=0)?( (r-1)*gridSize + c ):null;
+      if(e.key==='ArrowLeft') target = (c+1<gridSize)?( r*gridSize + (c+1) ):null;
+      if(e.key==='ArrowRight') target = (c-1>=0)?( r*gridSize + (c-1) ):null;
+      if(target!==null) moveTile(target);
+    });
+
+    // Touch drag support (simple): allow swapping by dragging to neighbor
+    let dragStart = null;
+    boardEl.addEventListener('pointerdown', e=>{
+      const t = e.target.closest('.tile');
+      if(!t) return; const idx = Number(t.dataset.index); dragStart = idx;
+    });
+    boardEl.addEventListener('pointerup', e=>{
+      if(dragStart===null) return; const t = e.target.closest('.tile'); if(!t){dragStart=null;return;} const idx = Number(t.dataset.index);
+      // if dragStart is a tile and idx is neighbor to empty (or vice-versa), try move
+      if(canSwap(idx, findEmpty())) moveTile(idx);
+      dragStart = null;
+    });
+
+    // Download HTML (simply downloads current page content as .html file)
+    downloadBtn.addEventListener('click', ()=>{
+      const blob = new Blob([document.documentElement.outerHTML],{type:'text/html'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href=url; a.download='quebra-cabeca-romantico.html'; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+    });
+
+    // initialize with default image loaded
+    (function start(){
+      const i = new Image(); i.onload = ()=>{ img = i; build(gridSize); };
+      i.src = defaultImage;
+    })();
+  </script>
+  <script>
+    // MODO FOTO SURPRESA — a imagem fica oculta e só aparece após completar
+    let fotoSurpresa = true; // ativado por padrão
+    function aplicarFotoSurpresa(){
+      const board = document.getElementById('board');
+      if(fotoSurpresa){ board.style.filter = 'blur(16px) brightness(0.4)'; }
+    }
+    function revelarFoto(){
+      const board = document.getElementById('board');
+      board.style.filter = 'none';
+    }
+    // Integra com lógica existente
+    const oldWin = window.onWin;
+    window.onWin = function(){ revelarFoto(); if(oldWin) oldWin(); }
+    document.addEventListener('DOMContentLoaded', aplicarFotoSurpresa);
+  </script>
+</body>
+</html>
